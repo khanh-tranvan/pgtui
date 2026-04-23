@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/tvkhanh/pgtui/internal/config"
 	"github.com/tvkhanh/pgtui/internal/db"
 )
 
@@ -188,6 +189,82 @@ func (m *SidebarModel) SetNodeError(connName, schema, table string) {
 	}
 	if node != nil {
 		node.State = StateError
+	}
+}
+
+// ExportTree exports the tree for a connection as a CachedTree for persistence.
+func (m *SidebarModel) ExportTree(connName string) *config.CachedTree {
+	for _, root := range m.roots {
+		if root.ConnName != connName {
+			continue
+		}
+		if root.State != StateLoaded || len(root.Children) == 0 {
+			return nil
+		}
+		var tree config.CachedTree
+		for _, schemaNode := range root.Children {
+			cs := config.CachedSchema{Name: schemaNode.Schema}
+			for _, tableNode := range schemaNode.Children {
+				ct := config.CachedTable{Name: tableNode.Table, Type: ""}
+				for _, colNode := range tableNode.Children {
+					ct.Columns = append(ct.Columns, config.CachedColumn{
+						Name:     colNode.Label,
+						DataType: colNode.DataType,
+					})
+				}
+				cs.Tables = append(cs.Tables, ct)
+			}
+			tree.Schemas = append(tree.Schemas, cs)
+		}
+		return &tree
+	}
+	return nil
+}
+
+// LoadFromCache restores a connection's tree from a CachedTree.
+func (m *SidebarModel) LoadFromCache(connName string, tree *config.CachedTree) {
+	if tree == nil {
+		return
+	}
+	for _, root := range m.roots {
+		if root.ConnName != connName {
+			continue
+		}
+		root.Children = nil
+		for _, cs := range tree.Schemas {
+			schemaNode := &TreeNode{
+				Kind:     KindSchema,
+				Label:    cs.Name,
+				ConnName: connName,
+				Schema:   cs.Name,
+				State:    StateLoaded,
+			}
+			for _, ct := range cs.Tables {
+				tableNode := &TreeNode{
+					Kind:     KindTable,
+					Label:    ct.Name,
+					ConnName: connName,
+					Schema:   cs.Name,
+					Table:    ct.Name,
+					State:    StateLoaded,
+				}
+				for _, cc := range ct.Columns {
+					tableNode.Children = append(tableNode.Children, &TreeNode{
+						Kind:     KindColumn,
+						Label:    cc.Name,
+						ConnName: connName,
+						Schema:   cs.Name,
+						Table:    ct.Name,
+						DataType: cc.DataType,
+					})
+				}
+				schemaNode.Children = append(schemaNode.Children, tableNode)
+			}
+			root.Children = append(root.Children, schemaNode)
+		}
+		root.State = StateLoaded
+		root.Expanded = true
+		return
 	}
 }
 

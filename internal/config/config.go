@@ -79,6 +79,67 @@ func sanitizeFilename(name string) string {
 	return replacer.Replace(name)
 }
 
+// CachedColumn represents a cached column.
+type CachedColumn struct {
+	Name     string `json:"name"`
+	DataType string `json:"data_type"`
+	Nullable bool   `json:"nullable"`
+}
+
+// CachedTable represents a cached table with its columns.
+type CachedTable struct {
+	Name    string         `json:"name"`
+	Type    string         `json:"type"`
+	Columns []CachedColumn `json:"columns,omitempty"`
+}
+
+// CachedSchema represents a cached schema with its tables.
+type CachedSchema struct {
+	Name   string        `json:"name"`
+	Tables []CachedTable `json:"tables,omitempty"`
+}
+
+// CachedTree is the full cached sidebar tree for a connection.
+type CachedTree struct {
+	Schemas []CachedSchema `json:"schemas"`
+}
+
+// SaveTreeCache saves the sidebar tree for a connection.
+func SaveTreeCache(profileName string, tree CachedTree) error {
+	base, err := baseDir()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(base, "cache")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(tree)
+	if err != nil {
+		return err
+	}
+	safe := sanitizeFilename(profileName)
+	return os.WriteFile(filepath.Join(dir, safe+".json"), data, 0600)
+}
+
+// LoadTreeCache loads the cached sidebar tree for a connection.
+func LoadTreeCache(profileName string) *CachedTree {
+	base, err := baseDir()
+	if err != nil {
+		return nil
+	}
+	safe := sanitizeFilename(profileName)
+	data, err := os.ReadFile(filepath.Join(base, "cache", safe+".json"))
+	if err != nil {
+		return nil
+	}
+	var tree CachedTree
+	if err := json.Unmarshal(data, &tree); err != nil {
+		return nil
+	}
+	return &tree
+}
+
 // Load reads the config file, returning an empty config if it doesn't exist.
 func Load() (*Config, error) {
 	path, err := configPath()

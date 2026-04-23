@@ -170,8 +170,15 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.updateSizes()
 		cmd := m.applyFocus()
 
-		// Load schemas
+		// Try loading from cache first
 		connName := msg.name
+		if cached := config.LoadTreeCache(connName); cached != nil {
+			m.sidebar.LoadFromCache(connName, cached)
+			m.refreshCompletions()
+			return m, cmd
+		}
+
+		// No cache — load schemas from DB
 		loadCmd := func() tea.Msg {
 			schemas, err := msg.db.ListSchemas(context.Background())
 			return SchemasLoadedMsg{ConnName: connName, Schemas: schemas, Err: err}
@@ -296,6 +303,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.sidebar.SetSchemas(msg.ConnName, msg.Schemas)
 			m.sidebar.ClampCursor()
+			m.saveTreeCache(msg.ConnName)
 		}
 		m.refreshCompletions()
 		return m, nil
@@ -306,6 +314,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.sidebar.SetTables(msg.ConnName, msg.Schema, msg.Tables)
 			m.sidebar.ClampCursor()
+			m.saveTreeCache(msg.ConnName)
 		}
 		m.refreshCompletions()
 		return m, nil
@@ -316,6 +325,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.sidebar.SetColumns(msg.ConnName, msg.Schema, msg.Table, msg.Columns)
 			m.sidebar.ClampCursor()
+			m.saveTreeCache(msg.ConnName)
 		}
 		m.refreshCompletions()
 		return m, nil
@@ -475,6 +485,12 @@ func (m *AppModel) saveAllState() {
 func (m *AppModel) refreshCompletions() {
 	items := m.sidebar.CompletionItems("")
 	m.query.SetCompletions(items)
+}
+
+func (m *AppModel) saveTreeCache(connName string) {
+	if tree := m.sidebar.ExportTree(connName); tree != nil {
+		config.SaveTreeCache(connName, *tree)
+	}
 }
 
 type connectResultMsg struct {
