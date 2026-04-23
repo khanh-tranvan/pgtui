@@ -232,21 +232,29 @@ func (m *SidebarModel) LoadFromCache(connName string, tree *config.CachedTree) {
 		}
 		root.Children = nil
 		for _, cs := range tree.Schemas {
+			schemaState := StateUnloaded
+			if len(cs.Tables) > 0 {
+				schemaState = StateLoaded
+			}
 			schemaNode := &TreeNode{
 				Kind:     KindSchema,
 				Label:    cs.Name,
 				ConnName: connName,
 				Schema:   cs.Name,
-				State:    StateLoaded,
+				State:    schemaState,
 			}
 			for _, ct := range cs.Tables {
+				tableState := StateUnloaded
+				if len(ct.Columns) > 0 {
+					tableState = StateLoaded
+				}
 				tableNode := &TreeNode{
 					Kind:     KindTable,
 					Label:    ct.Name,
 					ConnName: connName,
 					Schema:   cs.Name,
 					Table:    ct.Name,
-					State:    StateLoaded,
+					State:    tableState,
 				}
 				for _, cc := range ct.Columns {
 					tableNode.Children = append(tableNode.Children, &TreeNode{

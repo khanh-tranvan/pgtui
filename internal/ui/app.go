@@ -259,7 +259,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case SidebarSetActiveMsg:
-		if _, ok := m.connections[msg.Name]; ok {
+		if d, ok := m.connections[msg.Name]; ok {
 			// Save current queries before switching
 			if m.activeConn != "" {
 				config.SaveQueries(m.activeConn, m.query.EditorContent())
@@ -271,6 +271,16 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.query.SetEditorContent(saved)
 			} else {
 				m.query.SetEditorContent("")
+			}
+			m.refreshCompletions()
+			// Refresh search_path for new active connection
+			connName := msg.Name
+			return m, func() tea.Msg {
+				result, err := d.Exec(context.Background(), "SHOW search_path")
+				if err == nil && len(result.Rows) > 0 && len(result.Rows[0]) > 0 {
+					return searchPathMsg{ConnName: connName, SearchPath: result.Rows[0][0].Display}
+				}
+				return searchPathMsg{ConnName: connName, SearchPath: "public"}
 			}
 		}
 		return m, nil
