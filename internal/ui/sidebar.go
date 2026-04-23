@@ -350,6 +350,18 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 				}
 			}
 
+		case "a":
+			// Set active connection
+			if m.cursor < len(flat) {
+				connNode := m.findConnNode(flat, m.cursor)
+				if connNode != nil && connNode.Connected {
+					name := connNode.ConnName
+					return m, func() tea.Msg {
+						return SidebarSetActiveMsg{Name: name}
+					}
+				}
+			}
+
 		case "ctrl+d":
 			// Disconnect selected connection
 			if m.cursor < len(flat) {

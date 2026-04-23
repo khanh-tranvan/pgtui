@@ -392,7 +392,7 @@ func (m AppModel) mainView() string {
 	}
 	help := "tab: focus • ctrl+n: new conn • ctrl+e: run • ctrl+c: quit"
 	if m.focus == appFocusSidebar {
-		help = "↑↓: navigate • enter: expand • s: SELECT • ctrl+d: disconnect • r: refresh"
+		help = "↑↓: navigate • enter: expand • a: activate • s: SELECT • ctrl+d: disconnect"
 	}
 	statusBar := StatusBarStyle.Width(m.width).Render(
 		fmt.Sprintf(" %s │ %s", connInfo, help),
