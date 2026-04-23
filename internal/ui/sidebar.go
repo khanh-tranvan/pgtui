@@ -681,21 +681,38 @@ func (m SidebarModel) View() string {
 			}
 
 			label := fn.node.Label
+			dtype := ""
 			if fn.node.Kind == KindColumn && fn.node.DataType != "" {
-				label = fmt.Sprintf("%s %s", label,
-					lipgloss.NewStyle().Foreground(mutedColor).Render(fn.node.DataType))
+				dtype = " " + fn.node.DataType
 			}
 
 			line := fmt.Sprintf("%s%s %s %s", indent, expandIcon, icon, label)
 
-			// Truncate to maxW to prevent wrapping
-			lineRunes := []rune(line)
+			// Truncate to maxW to prevent wrapping (before adding styled dtype)
+			plainLine := line + dtype
+			lineRunes := []rune(plainLine)
 			if len(lineRunes) > maxW {
-				line = string(lineRunes[:maxW-1]) + "…"
+				// Truncate, prioritize column name over dtype
+				lineRunes = []rune(line)
+				if len(lineRunes) > maxW-1 {
+					line = string(lineRunes[:maxW-1]) + "…"
+					dtype = ""
+				} else {
+					remaining := maxW - len(lineRunes) - 1
+					dtRunes := []rune(dtype)
+					if remaining > 0 && len(dtRunes) > remaining {
+						dtype = string(dtRunes[:remaining]) + "…"
+					}
+				}
+			}
+
+			// Now add styled dtype
+			if dtype != "" {
+				line = line + lipgloss.NewStyle().Foreground(mutedColor).Render(dtype)
 			}
 
 			if i == m.cursor && m.focused {
-				line = SidebarCursorStyle.Width(maxW).MaxWidth(maxW).Render(line)
+				line = SidebarCursorStyle.MaxWidth(maxW).Render(line)
 			} else {
 				style := lipgloss.NewStyle()
 				switch fn.node.Kind {
@@ -710,7 +727,7 @@ func (m SidebarModel) View() string {
 				case KindColumn:
 					style = SidebarColumnStyle
 				}
-				line = style.Width(maxW).MaxWidth(maxW).Render(line)
+				line = style.MaxWidth(maxW).Render(line)
 			}
 
 			allLines = append(allLines, line)
