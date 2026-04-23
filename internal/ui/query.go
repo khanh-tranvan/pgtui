@@ -173,24 +173,25 @@ func (m QueryModel) Update(msg tea.Msg) (QueryModel, tea.Cmd) {
 			}
 		}
 
-		// Check for Ctrl+Space by key type (more reliable than string matching)
-		if msg.Type == tea.KeyCtrlAt && m.focus == focusEditor {
-			m.compPrefix = m.wordAtCursor()
-			m.filterCompletions()
-			if len(m.completionItems) > 0 {
-				m.completing = true
-				m.compSelected = 0
-			} else if len(m.allCompletions) == 0 {
-				m.status = "⚠ No completions — expand schemas in sidebar first"
-				m.statusErr = true
-			} else {
-				m.status = "⚠ No matches found"
-				m.statusErr = true
-			}
-			return m, nil
-		}
-
+		// Trigger autocomplete with Ctrl+P
 		switch msg.String() {
+		case "ctrl+p":
+			if m.focus == focusEditor {
+				m.compPrefix = m.wordAtCursor()
+				m.filterCompletions()
+				if len(m.completionItems) > 0 {
+					m.completing = true
+					m.compSelected = 0
+				} else if len(m.allCompletions) == 0 {
+					m.status = "⚠ No completions — expand schemas in sidebar first"
+					m.statusErr = true
+				} else {
+					m.status = "⚠ No matches found"
+					m.statusErr = true
+				}
+				return m, nil
+			}
+
 		case "ctrl+e":
 			sql := m.statementAtCursor()
 			if sql == "" {
@@ -277,7 +278,7 @@ func (m QueryModel) View() string {
 		header += lipgloss.NewStyle().Foreground(primaryColor).Render("(active)")
 	}
 	if m.focus == focusEditor {
-		header += lipgloss.NewStyle().Foreground(mutedColor).Render("  ctrl+space: suggest")
+		header += lipgloss.NewStyle().Foreground(mutedColor).Render("  ctrl+p: suggest")
 	}
 
 	editorView := EditorBorderStyle.Width(m.width - 4).Render(m.editor.View())
