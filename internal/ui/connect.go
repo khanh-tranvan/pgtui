@@ -369,6 +369,17 @@ func (m ConnectModel) ProfileName() string {
 	return name
 }
 
+// NewConnectModelForEdit creates a connect form pre-filled with an existing connection's properties.
+func NewConnectModelForEdit(cfg *config.Config, connName string) ConnectModel {
+	m := NewConnectModel(cfg, true)
+	if cfg != nil {
+		if conn := cfg.FindByName(connName); conn != nil {
+			m.loadConnection(conn)
+		}
+	}
+	return m
+}
+
 // ConnectRequestMsg is sent when the user submits the connection form.
 type ConnectRequestMsg struct {
 	DSN  string

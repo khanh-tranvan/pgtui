@@ -389,6 +389,18 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 				}
 			}
 
+		case "e":
+			// Edit connection properties
+			if m.cursor < len(flat) {
+				connNode := m.findConnNode(flat, m.cursor)
+				if connNode != nil {
+					name := connNode.ConnName
+					return m, func() tea.Msg {
+						return SidebarEditConnMsg{Name: name}
+					}
+				}
+			}
+
 		case "ctrl+d":
 			// Disconnect selected connection
 			if m.cursor < len(flat) {
@@ -607,6 +619,7 @@ func (m SidebarModel) View() string {
 type SidebarConnectMsg struct{ Name string }
 type SidebarDisconnectMsg struct{ Name string }
 type SidebarSetActiveMsg struct{ Name string }
+type SidebarEditConnMsg struct{ Name string }
 type SidebarLoadSchemasMsg struct{ ConnName string }
 type SidebarLoadTablesMsg struct {
 	ConnName string

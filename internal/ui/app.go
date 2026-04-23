@@ -220,6 +220,25 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case SidebarEditConnMsg:
+		// Disconnect if currently connected
+		if d := m.connections[msg.Name]; d != nil {
+			config.SaveQueries(msg.Name, m.query.EditorContent())
+			d.Close(context.Background())
+			delete(m.connections, msg.Name)
+			m.sidebar.SetConnected(msg.Name, false)
+			if m.activeConn == msg.Name {
+				m.activeConn = m.findAnyConnected()
+				m.sidebar.SetActive(m.activeConn)
+			}
+		}
+		// Open connect form pre-filled with this connection's properties
+		m.currentView = viewConnect
+		m.connect = NewConnectModelForEdit(m.cfg, msg.Name)
+		var cmd tea.Cmd
+		m.connect, cmd = m.connect.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+		return m, cmd
+
 	case SidebarSetActiveMsg:
 		if _, ok := m.connections[msg.Name]; ok {
 			// Save current queries before switching
@@ -392,7 +411,7 @@ func (m AppModel) mainView() string {
 	}
 	help := "tab: focus • ctrl+n: new conn • ctrl+e: run • ctrl+c: quit"
 	if m.focus == appFocusSidebar {
-		help = "↑↓: navigate • enter: expand • a: activate • s: SELECT • ctrl+d: disconnect"
+		help = "↑↓: navigate • enter: expand • a: activate • e: edit • s: SELECT • ctrl+d: disconnect"
 	}
 	statusBar := StatusBarStyle.Width(m.width).Render(
 		fmt.Sprintf(" %s │ %s", connInfo, help),
