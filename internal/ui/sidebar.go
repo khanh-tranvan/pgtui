@@ -285,7 +285,7 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 				// Toggle expand for connected
 				if node.State == StateLoaded {
 					node.Expanded = !node.Expanded
-					m.clampCursor()
+					m.ClampCursor()
 				} else if node.State == StateUnloaded {
 					node.State = StateLoading
 					name := node.ConnName
@@ -302,7 +302,7 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 					}
 				}
 				node.Expanded = !node.Expanded
-				m.clampCursor()
+				m.ClampCursor()
 			case KindTable:
 				if node.State == StateUnloaded {
 					node.State = StateLoading
@@ -312,7 +312,7 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 					}
 				}
 				node.Expanded = !node.Expanded
-				m.clampCursor()
+				m.ClampCursor()
 			}
 
 		case "right":
@@ -321,7 +321,7 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 				if !node.Expanded {
 					if node.State == StateLoaded || node.Kind == KindColumn {
 						node.Expanded = true
-						m.clampCursor()
+						m.ClampCursor()
 					} else if node.State == StateUnloaded {
 						node.State = StateLoading
 						return m, m.emitLoadCmd(node)
@@ -334,7 +334,7 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 				node := flat[m.cursor].node
 				if node.Expanded {
 					node.Expanded = false
-					m.clampCursor()
+					m.ClampCursor()
 				}
 			}
 
@@ -428,8 +428,8 @@ func (m *SidebarModel) adjustScroll() {
 	}
 }
 
-// clampCursor ensures the cursor is within bounds after tree changes (collapse etc.)
-func (m *SidebarModel) clampCursor() {
+// ClampCursor ensures the cursor is within bounds after tree changes (collapse, data load, etc.)
+func (m *SidebarModel) ClampCursor() {
 	flat := m.flatten()
 	if m.cursor >= len(flat) {
 		m.cursor = len(flat) - 1
@@ -441,110 +441,127 @@ func (m *SidebarModel) clampCursor() {
 }
 
 func (m SidebarModel) viewHeight() int {
-	h := m.height - 4
+	// Reserve 1 line for title, 1 line for scroll indicator
+	h := m.height - 2
 	if h < 1 {
 		h = 1
 	}
 	return h
 }
 
-// View renders the sidebar tree.
+// View renders the sidebar tree with a strictly fixed height of m.height lines.
 func (m SidebarModel) View() string {
 	flat := m.flatten()
 
-	title := TitleStyle.Render("📂 Browser")
+	maxW := m.width - 4
+	if maxW < 10 {
+		maxW = 10
+	}
 
-	viewHeight := m.viewHeight()
+	// Build all output lines, enforcing exact m.height total
+	var allLines []string
 
-	var lines []string
-	for i := m.offset; i < len(flat) && i < m.offset+viewHeight; i++ {
-		fn := flat[i]
-		indent := strings.Repeat("  ", fn.depth)
+	// Line 1: title
+	allLines = append(allLines, TitleStyle.Render("📂 Browser"))
 
-		icon := ""
-		switch fn.node.Kind {
-		case KindConnection:
-			if fn.node.Active {
-				icon = "🟢"
-			} else if fn.node.Connected {
-				icon = "🔵"
-			} else {
-				icon = "⬚ "
-			}
-		case KindSchema:
-			icon = "📁"
-		case KindTable:
-			icon = "📋"
-		case KindColumn:
-			icon = "   "
-		}
+	contentHeight := m.viewHeight()
 
-		expandIcon := " "
-		if fn.node.Kind != KindColumn {
-			if fn.node.State == StateLoading {
-				expandIcon = "⏳"
-			} else if fn.node.Expanded {
-				expandIcon = "▾"
-			} else {
-				expandIcon = "▸"
-			}
-		}
+	if len(flat) == 0 {
+		allLines = append(allLines, BlurredFieldStyle.Render("  No connections"))
+		allLines = append(allLines, BlurredFieldStyle.Render("  Press Ctrl+N"))
+	} else {
+		for i := m.offset; i < len(flat) && len(allLines) < contentHeight+1; i++ {
+			fn := flat[i]
+			indent := strings.Repeat("  ", fn.depth)
 
-		label := fn.node.Label
-		if fn.node.Kind == KindColumn && fn.node.DataType != "" {
-			label = fmt.Sprintf("%s %s", label,
-				lipgloss.NewStyle().Foreground(mutedColor).Render(fn.node.DataType))
-		}
-
-		line := fmt.Sprintf("%s%s %s %s", indent, expandIcon, icon, label)
-
-		maxW := m.width - 4
-		if maxW < 10 {
-			maxW = 10
-		}
-
-		if i == m.cursor && m.focused {
-			line = SidebarCursorStyle.Width(maxW).Render(line)
-		} else {
+			icon := ""
 			switch fn.node.Kind {
 			case KindConnection:
 				if fn.node.Active {
-					line = SidebarActiveConnStyle.Width(maxW).Render(line)
+					icon = "🟢"
 				} else if fn.node.Connected {
-					line = SidebarConnectedStyle.Width(maxW).Render(line)
+					icon = "🔵"
 				} else {
-					line = SidebarDisconnectedStyle.Width(maxW).Render(line)
+					icon = "⬚ "
 				}
+			case KindSchema:
+				icon = "📁"
+			case KindTable:
+				icon = "📋"
 			case KindColumn:
-				line = SidebarColumnStyle.Width(maxW).Render(line)
-			default:
-				line = lipgloss.NewStyle().Width(maxW).Render(line)
+				icon = "   "
 			}
+
+			expandIcon := " "
+			if fn.node.Kind != KindColumn {
+				if fn.node.State == StateLoading {
+					expandIcon = "⏳"
+				} else if fn.node.Expanded {
+					expandIcon = "▾"
+				} else {
+					expandIcon = "▸"
+				}
+			}
+
+			label := fn.node.Label
+			if fn.node.Kind == KindColumn && fn.node.DataType != "" {
+				label = fmt.Sprintf("%s %s", label,
+					lipgloss.NewStyle().Foreground(mutedColor).Render(fn.node.DataType))
+			}
+
+			line := fmt.Sprintf("%s%s %s %s", indent, expandIcon, icon, label)
+
+			// Truncate to maxW to prevent wrapping
+			lineRunes := []rune(line)
+			if len(lineRunes) > maxW {
+				line = string(lineRunes[:maxW-1]) + "…"
+			}
+
+			if i == m.cursor && m.focused {
+				line = SidebarCursorStyle.Width(maxW).MaxWidth(maxW).Render(line)
+			} else {
+				style := lipgloss.NewStyle()
+				switch fn.node.Kind {
+				case KindConnection:
+					if fn.node.Active {
+						style = SidebarActiveConnStyle
+					} else if fn.node.Connected {
+						style = SidebarConnectedStyle
+					} else {
+						style = SidebarDisconnectedStyle
+					}
+				case KindColumn:
+					style = SidebarColumnStyle
+				}
+				line = style.Width(maxW).MaxWidth(maxW).Render(line)
+			}
+
+			allLines = append(allLines, line)
 		}
-
-		lines = append(lines, line)
 	}
 
-	if len(flat) == 0 {
-		lines = append(lines, BlurredFieldStyle.Render("  No connections"))
-		lines = append(lines, BlurredFieldStyle.Render("  Press Ctrl+N"))
+	// Pad content area to fixed height (title + contentHeight)
+	for len(allLines) < contentHeight+1 {
+		allLines = append(allLines, strings.Repeat(" ", maxW))
 	}
 
-	// Pad to fixed height so the sidebar never resizes
-	for len(lines) < viewHeight {
-		lines = append(lines, "")
-	}
-
-	content := strings.Join(lines, "\n")
-
-	// Scroll indicator
+	// Last line: scroll indicator
 	scrollInfo := ""
-	if len(flat) > viewHeight {
+	if len(flat) > contentHeight {
 		scrollInfo = lipgloss.NewStyle().Foreground(mutedColor).Render(
 			fmt.Sprintf(" %d/%d", m.cursor+1, len(flat)))
 	}
+	allLines = append(allLines, scrollInfo)
 
-	return lipgloss.JoinVertical(lipgloss.Left, title, content, scrollInfo)
+	// Strictly enforce total height = m.height
+	for len(allLines) < m.height {
+		allLines = append(allLines, "")
+	}
+	if len(allLines) > m.height {
+		allLines = allLines[:m.height]
+	}
+
+	return strings.Join(allLines, "\n")
 }
 
 // Sidebar messages (outgoing)

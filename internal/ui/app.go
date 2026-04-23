@@ -276,6 +276,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sidebar.SetNodeError(msg.ConnName, "", "")
 		} else {
 			m.sidebar.SetSchemas(msg.ConnName, msg.Schemas)
+			m.sidebar.ClampCursor()
 		}
 		return m, nil
 
@@ -284,6 +285,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sidebar.SetNodeError(msg.ConnName, msg.Schema, "")
 		} else {
 			m.sidebar.SetTables(msg.ConnName, msg.Schema, msg.Tables)
+			m.sidebar.ClampCursor()
 		}
 		return m, nil
 
@@ -292,6 +294,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sidebar.SetNodeError(msg.ConnName, msg.Schema, msg.Table)
 		} else {
 			m.sidebar.SetColumns(msg.ConnName, msg.Schema, msg.Table, msg.Columns)
+			m.sidebar.ClampCursor()
 		}
 		return m, nil
 
@@ -355,22 +358,29 @@ func (m AppModel) View() string {
 }
 
 func (m AppModel) mainView() string {
-	// Sidebar
+	contentHeight := m.height - 2 // 1 for status bar, 1 for breathing room
+
+	// Sidebar — fixed size box
 	sidebarStyle := SidebarStyle
 	if m.focus == appFocusSidebar {
 		sidebarStyle = SidebarFocusedStyle
 	}
 	sidebarView := sidebarStyle.
 		Width(sidebarWidth).
-		Height(m.height - 4).
+		Height(contentHeight - 2). // subtract border top+bottom
+		MaxHeight(contentHeight).
 		Render(m.sidebar.View())
 
-	// Main content (editor + results)
+	// Main content (editor + results) — constrain to same height
 	mainWidth := m.width - sidebarWidth - 5
 	if mainWidth < 20 {
 		mainWidth = 20
 	}
-	queryView := m.query.View()
+	queryView := lipgloss.NewStyle().
+		Width(mainWidth).
+		Height(contentHeight).
+		MaxHeight(contentHeight).
+		Render(m.query.View())
 
 	// Join sidebar and main
 	content := lipgloss.JoinHorizontal(lipgloss.Top, sidebarView, " ", queryView)
@@ -415,13 +425,15 @@ func (m *AppModel) applyFocus() tea.Cmd {
 }
 
 func (m *AppModel) updateSizes() {
+	contentHeight := m.height - 2
 	mainWidth := m.width - sidebarWidth - 5
 	if mainWidth < 20 {
 		mainWidth = 20
 	}
-	m.sidebar.SetSize(sidebarWidth, m.height-4)
+	// Sidebar content height = contentHeight minus 2 for border
+	m.sidebar.SetSize(sidebarWidth, contentHeight-2)
 	var cmd tea.Cmd
-	m.query, cmd = m.query.Update(tea.WindowSizeMsg{Width: mainWidth, Height: m.height - 4})
+	m.query, cmd = m.query.Update(tea.WindowSizeMsg{Width: mainWidth, Height: contentHeight})
 	_ = cmd
 }
 
