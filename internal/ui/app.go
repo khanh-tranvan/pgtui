@@ -473,7 +473,7 @@ func (m *AppModel) saveAllState() {
 }
 
 func (m *AppModel) refreshCompletions() {
-	items := m.sidebar.CompletionItems(m.activeConn)
+	items := m.sidebar.CompletionItems("")
 	m.query.SetCompletions(items)
 }
 

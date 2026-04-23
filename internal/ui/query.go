@@ -173,6 +173,23 @@ func (m QueryModel) Update(msg tea.Msg) (QueryModel, tea.Cmd) {
 			}
 		}
 
+		// Check for Ctrl+Space by key type (more reliable than string matching)
+		if msg.Type == tea.KeyCtrlAt && m.focus == focusEditor {
+			m.compPrefix = m.wordAtCursor()
+			m.filterCompletions()
+			if len(m.completionItems) > 0 {
+				m.completing = true
+				m.compSelected = 0
+			} else if len(m.allCompletions) == 0 {
+				m.status = "⚠ No completions — expand schemas in sidebar first"
+				m.statusErr = true
+			} else {
+				m.status = "⚠ No matches found"
+				m.statusErr = true
+			}
+			return m, nil
+		}
+
 		switch msg.String() {
 		case "ctrl+e":
 			sql := m.statementAtCursor()
@@ -198,18 +215,6 @@ func (m QueryModel) Update(msg tea.Msg) (QueryModel, tea.Cmd) {
 			m.statusErr = false
 			return m, func() tea.Msg {
 				return ExecQueryMsg{SQL: sql}
-			}
-
-		case "ctrl+ ", "ctrl+@":
-			// Trigger autocomplete
-			if m.focus == focusEditor && len(m.allCompletions) > 0 {
-				m.compPrefix = m.wordAtCursor()
-				m.filterCompletions()
-				if len(m.completionItems) > 0 {
-					m.completing = true
-					m.compSelected = 0
-				}
-				return m, nil
 			}
 
 		case "left":
