@@ -285,6 +285,7 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 				// Toggle expand for connected
 				if node.State == StateLoaded {
 					node.Expanded = !node.Expanded
+					m.clampCursor()
 				} else if node.State == StateUnloaded {
 					node.State = StateLoading
 					name := node.ConnName
@@ -301,6 +302,7 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 					}
 				}
 				node.Expanded = !node.Expanded
+				m.clampCursor()
 			case KindTable:
 				if node.State == StateUnloaded {
 					node.State = StateLoading
@@ -310,6 +312,7 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 					}
 				}
 				node.Expanded = !node.Expanded
+				m.clampCursor()
 			}
 
 		case "right":
@@ -318,6 +321,7 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 				if !node.Expanded {
 					if node.State == StateLoaded || node.Kind == KindColumn {
 						node.Expanded = true
+						m.clampCursor()
 					} else if node.State == StateUnloaded {
 						node.State = StateLoading
 						return m, m.emitLoadCmd(node)
@@ -330,6 +334,7 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 				node := flat[m.cursor].node
 				if node.Expanded {
 					node.Expanded = false
+					m.clampCursor()
 				}
 			}
 
@@ -414,10 +419,7 @@ func (m SidebarModel) emitLoadCmd(node *TreeNode) tea.Cmd {
 }
 
 func (m *SidebarModel) adjustScroll() {
-	viewHeight := m.height - 4
-	if viewHeight < 1 {
-		viewHeight = 1
-	}
+	viewHeight := m.viewHeight()
 	if m.cursor < m.offset {
 		m.offset = m.cursor
 	}
@@ -426,16 +428,33 @@ func (m *SidebarModel) adjustScroll() {
 	}
 }
 
+// clampCursor ensures the cursor is within bounds after tree changes (collapse etc.)
+func (m *SidebarModel) clampCursor() {
+	flat := m.flatten()
+	if m.cursor >= len(flat) {
+		m.cursor = len(flat) - 1
+	}
+	if m.cursor < 0 {
+		m.cursor = 0
+	}
+	m.adjustScroll()
+}
+
+func (m SidebarModel) viewHeight() int {
+	h := m.height - 4
+	if h < 1 {
+		h = 1
+	}
+	return h
+}
+
 // View renders the sidebar tree.
 func (m SidebarModel) View() string {
 	flat := m.flatten()
 
 	title := TitleStyle.Render("📂 Browser")
 
-	viewHeight := m.height - 4
-	if viewHeight < 1 {
-		viewHeight = 1
-	}
+	viewHeight := m.viewHeight()
 
 	var lines []string
 	for i := m.offset; i < len(flat) && i < m.offset+viewHeight; i++ {
@@ -479,7 +498,6 @@ func (m SidebarModel) View() string {
 
 		line := fmt.Sprintf("%s%s %s %s", indent, expandIcon, icon, label)
 
-		// Apply style based on node type and cursor
 		maxW := m.width - 4
 		if maxW < 10 {
 			maxW = 10
@@ -512,15 +530,21 @@ func (m SidebarModel) View() string {
 		lines = append(lines, BlurredFieldStyle.Render("  Press Ctrl+N"))
 	}
 
-	content := strings.Join(lines, "\n")
-
-	// Pad to fill height
+	// Pad to fixed height so the sidebar never resizes
 	for len(lines) < viewHeight {
 		lines = append(lines, "")
-		content += "\n"
 	}
 
-	return lipgloss.JoinVertical(lipgloss.Left, title, content)
+	content := strings.Join(lines, "\n")
+
+	// Scroll indicator
+	scrollInfo := ""
+	if len(flat) > viewHeight {
+		scrollInfo = lipgloss.NewStyle().Foreground(mutedColor).Render(
+			fmt.Sprintf(" %d/%d", m.cursor+1, len(flat)))
+	}
+
+	return lipgloss.JoinVertical(lipgloss.Left, title, content, scrollInfo)
 }
 
 // Sidebar messages (outgoing)
