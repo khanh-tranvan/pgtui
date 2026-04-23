@@ -53,7 +53,7 @@ func NewQueryModel() QueryModel {
 		editor: editor,
 		table:  t,
 		focus:  focusEditor,
-		status: "Connected. Press Ctrl+E to execute query.",
+		status: "Connected. Ctrl+E = run statement at cursor, Ctrl+Shift+E = run all.",
 	}
 }
 
@@ -91,12 +91,26 @@ func (m QueryModel) Update(msg tea.Msg) (QueryModel, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "ctrl+e":
+			sql := m.statementAtCursor()
+			if sql == "" {
+				m.status = "⚠ No statement at cursor"
+				m.statusErr = true
+				return m, nil
+			}
+			m.loading = true
+			m.status = "⏳ Executing current statement..."
+			m.statusErr = false
+			return m, func() tea.Msg {
+				return ExecQueryMsg{SQL: sql}
+			}
+
+		case "ctrl+shift+e":
 			sql := strings.TrimSpace(m.editor.Value())
 			if sql == "" {
 				return m, nil
 			}
 			m.loading = true
-			m.status = "⏳ Executing..."
+			m.status = "⏳ Executing all..."
 			m.statusErr = false
 			return m, func() tea.Msg {
 				return ExecQueryMsg{SQL: sql}
@@ -166,7 +180,7 @@ func (m QueryModel) View() string {
 		statusView = StatusSuccessStyle.Width(m.width).Render(m.status)
 	}
 
-	help := HelpStyle.Render("ctrl+e: execute • tab: switch focus • ↑↓: scroll • esc: disconnect • ctrl+c: quit/cancel")
+	help := HelpStyle.Render("ctrl+e: run statement • ctrl+shift+e: run all • tab: switch focus • ↑↓: scroll • esc: disconnect • ctrl+c: quit/cancel")
 
 	return lipgloss.JoinVertical(lipgloss.Left,
 		header,
@@ -253,3 +267,45 @@ type QueryResultMsg struct {
 }
 type DisconnectMsg struct{}
 type CancelQueryMsg struct{}
+
+// statementAtCursor finds the SQL statement the cursor is currently inside.
+// Statements are delimited by lines ending with ';'.
+func (m QueryModel) statementAtCursor() string {
+	text := m.editor.Value()
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+
+	lines := strings.Split(text, "\n")
+	cursorLine := m.editor.Line()
+
+	// Build a list of statement ranges: [startLine, endLine]
+	type stmtRange struct{ start, end int }
+	var stmts []stmtRange
+	start := 0
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasSuffix(trimmed, ";") {
+			stmts = append(stmts, stmtRange{start, i})
+			start = i + 1
+		}
+	}
+	// Trailing statement without semicolon
+	if start < len(lines) {
+		stmts = append(stmts, stmtRange{start, len(lines) - 1})
+	}
+
+	// Find which statement the cursor falls in
+	for _, s := range stmts {
+		if cursorLine >= s.start && cursorLine <= s.end {
+			block := strings.TrimSpace(strings.Join(lines[s.start:s.end+1], "\n"))
+			// Strip trailing semicolon for clean execution
+			block = strings.TrimRight(block, "; \t\n\r")
+			if block != "" {
+				return block
+			}
+		}
+	}
+
+	return ""
+}
