@@ -282,7 +282,27 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 						return SidebarConnectMsg{Name: name}
 					}
 				}
-				// Toggle expand for connected
+				// Set as active connection
+				if !node.Active {
+					name := node.ConnName
+					cmd := func() tea.Msg {
+						return SidebarSetActiveMsg{Name: name}
+					}
+					// Also expand if needed
+					if node.State == StateUnloaded {
+						node.State = StateLoading
+						loadCmd := func() tea.Msg {
+							return SidebarLoadSchemasMsg{ConnName: name}
+						}
+						return m, tea.Batch(cmd, loadCmd)
+					}
+					if node.State == StateLoaded {
+						node.Expanded = !node.Expanded
+						m.ClampCursor()
+					}
+					return m, cmd
+				}
+				// Already active — just toggle expand
 				if node.State == StateLoaded {
 					node.Expanded = !node.Expanded
 					m.ClampCursor()
