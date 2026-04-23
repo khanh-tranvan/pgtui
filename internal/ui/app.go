@@ -297,6 +297,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sidebar.SetSchemas(msg.ConnName, msg.Schemas)
 			m.sidebar.ClampCursor()
 		}
+		m.refreshCompletions()
 		return m, nil
 
 	case TablesLoadedMsg:
@@ -306,6 +307,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sidebar.SetTables(msg.ConnName, msg.Schema, msg.Tables)
 			m.sidebar.ClampCursor()
 		}
+		m.refreshCompletions()
 		return m, nil
 
 	case ColumnsLoadedMsg:
@@ -315,6 +317,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sidebar.SetColumns(msg.ConnName, msg.Schema, msg.Table, msg.Columns)
 			m.sidebar.ClampCursor()
 		}
+		m.refreshCompletions()
 		return m, nil
 
 	// ── Insert SELECT from sidebar ───────────────────────
@@ -467,6 +470,11 @@ func (m *AppModel) saveAllState() {
 	if m.activeConn != "" {
 		config.SaveQueries(m.activeConn, m.query.EditorContent())
 	}
+}
+
+func (m *AppModel) refreshCompletions() {
+	items := m.sidebar.CompletionItems(m.activeConn)
+	m.query.SetCompletions(items)
 }
 
 type connectResultMsg struct {

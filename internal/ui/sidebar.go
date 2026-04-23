@@ -243,6 +243,51 @@ func (m *SidebarModel) SetSize(w, h int) {
 	m.height = h
 }
 
+// CompletionItems extracts all known schemas, tables, and columns for autocomplete.
+func (m SidebarModel) CompletionItems(connName string) []CompletionItem {
+	var items []CompletionItem
+	for _, root := range m.roots {
+		if connName != "" && root.ConnName != connName {
+			continue
+		}
+		if !root.Connected {
+			continue
+		}
+		for _, schema := range root.Children {
+			items = append(items, CompletionItem{
+				Label:  schema.Schema,
+				Insert: schema.Schema,
+				Kind:   "schema",
+			})
+			for _, tbl := range schema.Children {
+				qualified := schema.Schema + "." + tbl.Table
+				items = append(items, CompletionItem{
+					Label:  qualified,
+					Insert: qualified,
+					Kind:   "table",
+					Detail: schema.Schema,
+				})
+				// Also add unqualified table name
+				items = append(items, CompletionItem{
+					Label:  tbl.Table,
+					Insert: tbl.Table,
+					Kind:   "table",
+					Detail: schema.Schema,
+				})
+				for _, col := range tbl.Children {
+					items = append(items, CompletionItem{
+						Label:  col.Label,
+						Insert: col.Label,
+						Kind:   "column",
+						Detail: tbl.Table + " " + col.DataType,
+					})
+				}
+			}
+		}
+	}
+	return items
+}
+
 // Update handles keyboard navigation in the tree.
 func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 	if !m.focused {

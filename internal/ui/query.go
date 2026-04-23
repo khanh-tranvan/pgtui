@@ -31,6 +31,21 @@ type QueryModel struct {
 	width     int
 	height    int
 	colOffset int // horizontal scroll: first visible column index
+
+	// Autocomplete
+	completing      bool
+	completionItems []CompletionItem
+	allCompletions  []CompletionItem
+	compSelected    int
+	compPrefix      string
+}
+
+// CompletionItem represents a completable identifier.
+type CompletionItem struct {
+	Label    string // display text
+	Insert   string // text to insert
+	Kind     string // "table", "column", "schema"
+	Detail   string // e.g. data type for columns
 }
 
 func NewQueryModel() QueryModel {
@@ -122,6 +137,42 @@ func (m QueryModel) Update(msg tea.Msg) (QueryModel, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		// Handle completion mode first
+		if m.completing {
+			switch msg.String() {
+			case "up":
+				if m.compSelected > 0 {
+					m.compSelected--
+				}
+				return m, nil
+			case "down":
+				if m.compSelected < len(m.completionItems)-1 {
+					m.compSelected++
+				}
+				return m, nil
+			case "enter", "tab":
+				if m.compSelected >= 0 && m.compSelected < len(m.completionItems) {
+					m.insertCompletion(m.completionItems[m.compSelected])
+				}
+				m.completing = false
+				return m, nil
+			case "esc":
+				m.completing = false
+				return m, nil
+			default:
+				// Let the keypress go to the editor, then re-filter
+				var cmd tea.Cmd
+				m.editor, cmd = m.editor.Update(msg)
+				cmds = append(cmds, cmd)
+				m.compPrefix = m.wordAtCursor()
+				m.filterCompletions()
+				if len(m.completionItems) == 0 {
+					m.completing = false
+				}
+				return m, tea.Batch(cmds...)
+			}
+		}
+
 		switch msg.String() {
 		case "ctrl+e":
 			sql := m.statementAtCursor()
@@ -147,6 +198,18 @@ func (m QueryModel) Update(msg tea.Msg) (QueryModel, tea.Cmd) {
 			m.statusErr = false
 			return m, func() tea.Msg {
 				return ExecQueryMsg{SQL: sql}
+			}
+
+		case "ctrl+ ", "ctrl+@":
+			// Trigger autocomplete
+			if m.focus == focusEditor && len(m.allCompletions) > 0 {
+				m.compPrefix = m.wordAtCursor()
+				m.filterCompletions()
+				if len(m.completionItems) > 0 {
+					m.completing = true
+					m.compSelected = 0
+				}
+				return m, nil
 			}
 
 		case "left":
@@ -208,8 +271,16 @@ func (m QueryModel) View() string {
 	if m.focus == focusEditor {
 		header += lipgloss.NewStyle().Foreground(primaryColor).Render("(active)")
 	}
+	if m.focus == focusEditor {
+		header += lipgloss.NewStyle().Foreground(mutedColor).Render("  ctrl+space: suggest")
+	}
 
 	editorView := EditorBorderStyle.Width(m.width - 4).Render(m.editor.View())
+
+	// Completion popup overlay
+	if m.completing && len(m.completionItems) > 0 {
+		editorView += "\n" + m.renderCompletionPopup()
+	}
 
 	resultsHeader := TitleStyle.Render("📊 Results") + "  "
 	if m.focus == focusTable {
@@ -364,6 +435,143 @@ func (m QueryModel) lastVisibleCol() int {
 		endCol++
 	}
 	return endCol
+}
+
+// SetCompletions updates the available completion items from sidebar data.
+func (m *QueryModel) SetCompletions(items []CompletionItem) {
+	m.allCompletions = items
+}
+
+// wordAtCursor extracts the partial word before the cursor position.
+func (m QueryModel) wordAtCursor() string {
+	text := m.editor.Value()
+	lines := strings.Split(text, "\n")
+	cursorLine := m.editor.Line()
+	if cursorLine >= len(lines) {
+		return ""
+	}
+
+	line := lines[cursorLine]
+	// Get cursor column — use length of current line as approximation
+	// since textarea.Model exposes Line() but not Col() directly
+	col := m.editor.LineInfo().ColumnOffset
+	if col > len(line) {
+		col = len(line)
+	}
+
+	// Walk backwards from cursor to find word start
+	start := col
+	for start > 0 {
+		ch := line[start-1]
+		if ch == '_' || ch == '.' || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') {
+			start--
+		} else {
+			break
+		}
+	}
+	return line[start:col]
+}
+
+// filterCompletions filters allCompletions by the current prefix.
+func (m *QueryModel) filterCompletions() {
+	prefix := strings.ToLower(m.compPrefix)
+	m.completionItems = nil
+	seen := make(map[string]bool)
+	for _, item := range m.allCompletions {
+		lower := strings.ToLower(item.Label)
+		if prefix == "" || strings.Contains(lower, prefix) {
+			key := item.Label + "|" + item.Kind
+			if !seen[key] {
+				seen[key] = true
+				m.completionItems = append(m.completionItems, item)
+			}
+		}
+	}
+	// Cap at 15 items for usability
+	if len(m.completionItems) > 15 {
+		m.completionItems = m.completionItems[:15]
+	}
+	if m.compSelected >= len(m.completionItems) {
+		m.compSelected = len(m.completionItems) - 1
+	}
+	if m.compSelected < 0 {
+		m.compSelected = 0
+	}
+}
+
+// insertCompletion replaces the current word prefix with the selected completion.
+func (m *QueryModel) insertCompletion(item CompletionItem) {
+	text := m.editor.Value()
+	lines := strings.Split(text, "\n")
+	cursorLine := m.editor.Line()
+	if cursorLine >= len(lines) {
+		return
+	}
+
+	line := lines[cursorLine]
+	col := m.editor.LineInfo().ColumnOffset
+	if col > len(line) {
+		col = len(line)
+	}
+
+	// Find word start
+	start := col
+	for start > 0 {
+		ch := line[start-1]
+		if ch == '_' || ch == '.' || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') {
+			start--
+		} else {
+			break
+		}
+	}
+
+	// Replace the prefix with the completion
+	newLine := line[:start] + item.Insert + line[col:]
+	lines[cursorLine] = newLine
+	m.editor.SetValue(strings.Join(lines, "\n"))
+}
+
+// renderCompletionPopup renders the autocomplete popup.
+func (m QueryModel) renderCompletionPopup() string {
+	popupStyle := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(secondaryColor).
+		Padding(0, 1).
+		Width(50)
+
+	var items []string
+	for i, item := range m.completionItems {
+		icon := "  "
+		switch item.Kind {
+		case "schema":
+			icon = "📁"
+		case "table":
+			icon = "📋"
+		case "column":
+			icon = "  "
+		}
+
+		label := fmt.Sprintf("%s %s", icon, item.Label)
+		detail := ""
+		if item.Detail != "" {
+			detail = lipgloss.NewStyle().Foreground(mutedColor).Render(" " + item.Detail)
+		}
+
+		line := label + detail
+		if i == m.compSelected {
+			line = SidebarCursorStyle.Width(46).Render(line)
+		} else {
+			line = lipgloss.NewStyle().Width(46).Render(line)
+		}
+		items = append(items, line)
+	}
+
+	header := lipgloss.NewStyle().Foreground(secondaryColor).Bold(true).Render("Suggestions") +
+		lipgloss.NewStyle().Foreground(mutedColor).Render(
+			fmt.Sprintf(" (%d)", len(m.completionItems)))
+	footer := HelpStyle.Render("↑↓: select • enter/tab: insert • esc: close")
+
+	return popupStyle.Render(header + "\n" + strings.Join(items, "\n") + "\n" + footer)
 }
 
 func (m QueryModel) recalcLayout() QueryModel {
