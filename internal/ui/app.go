@@ -26,7 +26,7 @@ const (
 	appFocusResults
 )
 
-const sidebarWidth = 32
+const sidebarWidth = 42
 
 type AppModel struct {
 	currentView view
