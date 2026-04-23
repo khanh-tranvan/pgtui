@@ -1,0 +1,111 @@
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
+const configDir = ".pgtui"
+const configFile = "connections.json"
+
+// Connection stores a saved database connection profile.
+type Connection struct {
+	Name     string `json:"name"`
+	Host     string `json:"host"`
+	Port     string `json:"port"`
+	User     string `json:"user"`
+	Password string `json:"password"`
+	DBName   string `json:"dbname"`
+	SSLMode  string `json:"sslmode"`
+}
+
+// Config holds all saved connections.
+type Config struct {
+	Connections []Connection `json:"connections"`
+	LastUsed    string       `json:"last_used"` // name of last used connection
+}
+
+func configPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, configDir, configFile), nil
+}
+
+// Load reads the config file, returning an empty config if it doesn't exist.
+func Load() (*Config, error) {
+	path, err := configPath()
+	if err != nil {
+		return &Config{}, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return &Config{}, nil
+		}
+		return nil, err
+	}
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return &Config{}, nil
+	}
+	return &cfg, nil
+}
+
+// Save writes the config to disk.
+func (c *Config) Save() error {
+	path, err := configPath()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0600)
+}
+
+// FindByName returns a connection by name, or nil if not found.
+func (c *Config) FindByName(name string) *Connection {
+	for i := range c.Connections {
+		if c.Connections[i].Name == name {
+			return &c.Connections[i]
+		}
+	}
+	return nil
+}
+
+// Upsert adds or updates a connection by name.
+func (c *Config) Upsert(conn Connection) {
+	for i := range c.Connections {
+		if c.Connections[i].Name == conn.Name {
+			c.Connections[i] = conn
+			return
+		}
+	}
+	c.Connections = append(c.Connections, conn)
+}
+
+// Delete removes a connection by name.
+func (c *Config) Delete(name string) {
+	for i := range c.Connections {
+		if c.Connections[i].Name == name {
+			c.Connections = append(c.Connections[:i], c.Connections[i+1:]...)
+			return
+		}
+	}
+}
+
+// Names returns all connection names.
+func (c *Config) Names() []string {
+	names := make([]string, len(c.Connections))
+	for i, conn := range c.Connections {
+		names[i] = conn.Name
+	}
+	return names
+}

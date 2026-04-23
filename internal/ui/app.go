@@ -5,6 +5,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/tvkhanh/pgtui/internal/config"
 	"github.com/tvkhanh/pgtui/internal/db"
 )
 
@@ -20,15 +21,18 @@ type AppModel struct {
 	connect     ConnectModel
 	query       QueryModel
 	db          *db.DB
+	cfg         *config.Config
 	width       int
 	height      int
 }
 
 func NewApp() AppModel {
+	cfg, _ := config.Load()
 	return AppModel{
 		currentView: viewConnect,
-		connect:     NewConnectModel(),
+		connect:     NewConnectModel(cfg),
 		query:       NewQueryModel(),
+		cfg:         cfg,
 	}
 }
 
@@ -92,7 +96,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.db = nil
 		}
 		m.currentView = viewConnect
-		m.connect = NewConnectModel()
+		m.connect = NewConnectModel(m.cfg)
 		var cmd tea.Cmd
 		m.connect, cmd = m.connect.Update(tea.WindowSizeMsg{
 			Width: m.width, Height: m.height,
