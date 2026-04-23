@@ -371,14 +371,21 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 			}
 
 		case "a":
-			// Set active connection
+			// Set active connection (connect first if needed)
 			if m.cursor < len(flat) {
 				connNode := m.findConnNode(flat, m.cursor)
-				if connNode != nil && connNode.Connected {
-					name := connNode.ConnName
+				if connNode == nil {
+					break
+				}
+				name := connNode.ConnName
+				if connNode.Connected {
 					return m, func() tea.Msg {
 						return SidebarSetActiveMsg{Name: name}
 					}
+				}
+				// Not connected yet — connect (which auto-activates)
+				return m, func() tea.Msg {
+					return SidebarConnectMsg{Name: name}
 				}
 			}
 
