@@ -82,4 +82,33 @@ var (
 	LogoStyle = lipgloss.NewStyle().
 			Foreground(primaryColor).
 			Bold(true)
+
+	// Sidebar
+	SidebarStyle = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(mutedColor).
+			Padding(0, 1)
+
+	SidebarFocusedStyle = lipgloss.NewStyle().
+				Border(lipgloss.RoundedBorder()).
+				BorderForeground(primaryColor).
+				Padding(0, 1)
+
+	SidebarCursorStyle = lipgloss.NewStyle().
+				Background(surfaceColor).
+				Foreground(textColor).
+				Bold(true)
+
+	SidebarActiveConnStyle = lipgloss.NewStyle().
+				Foreground(successColor).
+				Bold(true)
+
+	SidebarConnectedStyle = lipgloss.NewStyle().
+				Foreground(secondaryColor)
+
+	SidebarDisconnectedStyle = lipgloss.NewStyle().
+					Foreground(mutedColor)
+
+	SidebarColumnStyle = lipgloss.NewStyle().
+				Foreground(mutedColor)
 )

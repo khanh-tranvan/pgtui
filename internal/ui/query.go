@@ -17,6 +17,7 @@ type focus int
 const (
 	focusEditor focus = iota
 	focusTable
+	focusNone
 )
 
 type QueryModel struct {
@@ -36,7 +37,6 @@ func NewQueryModel() QueryModel {
 	editor.Placeholder = "SELECT * FROM ..."
 	editor.ShowLineNumbers = true
 	editor.SetHeight(8)
-	editor.Focus()
 	editor.CharLimit = 0 // unlimited
 
 	t := table.New(
@@ -52,13 +52,45 @@ func NewQueryModel() QueryModel {
 	return QueryModel{
 		editor: editor,
 		table:  t,
-		focus:  focusEditor,
-		status: "Connected. Ctrl+E = run statement at cursor, Ctrl+Shift+E = run all.",
+		focus:  focusNone,
+		status: "Ctrl+E = run statement at cursor, Ctrl+Shift+E = run all",
 	}
 }
 
 func (m QueryModel) Init() tea.Cmd {
 	return textarea.Blink
+}
+
+// SetFocus sets focus to editor, table, or none.
+func (m *QueryModel) SetFocus(f focus) tea.Cmd {
+	m.focus = f
+	switch f {
+	case focusEditor:
+		m.table.Blur()
+		return m.editor.Focus()
+	case focusTable:
+		m.editor.Blur()
+		m.table.Focus()
+		return nil
+	default:
+		m.editor.Blur()
+		m.table.Blur()
+		return nil
+	}
+}
+
+// IsLoading returns whether a query is currently executing.
+func (m QueryModel) IsLoading() bool {
+	return m.loading
+}
+
+// AppendText adds text to the editor (used for inserting SELECT from sidebar).
+func (m *QueryModel) AppendText(text string) {
+	current := m.editor.Value()
+	if current != "" && !strings.HasSuffix(current, "\n") {
+		current += "\n"
+	}
+	m.editor.SetValue(current + text)
 }
 
 func (m QueryModel) Update(msg tea.Msg) (QueryModel, tea.Cmd) {
@@ -115,31 +147,6 @@ func (m QueryModel) Update(msg tea.Msg) (QueryModel, tea.Cmd) {
 			return m, func() tea.Msg {
 				return ExecQueryMsg{SQL: sql}
 			}
-
-		case "tab":
-			if m.focus == focusEditor {
-				m.focus = focusTable
-				m.editor.Blur()
-				m.table.Focus()
-			} else {
-				m.focus = focusEditor
-				m.table.Blur()
-				cmds = append(cmds, m.editor.Focus())
-			}
-			return m, tea.Batch(cmds...)
-
-		case "esc":
-			return m, func() tea.Msg {
-				return DisconnectMsg{}
-			}
-
-		case "ctrl+c":
-			if m.loading {
-				return m, func() tea.Msg {
-					return CancelQueryMsg{}
-				}
-			}
-			return m, tea.Quit
 		}
 	}
 
@@ -148,7 +155,7 @@ func (m QueryModel) Update(msg tea.Msg) (QueryModel, tea.Cmd) {
 		var cmd tea.Cmd
 		m.editor, cmd = m.editor.Update(msg)
 		cmds = append(cmds, cmd)
-	} else {
+	} else if m.focus == focusTable {
 		var cmd tea.Cmd
 		m.table, cmd = m.table.Update(msg)
 		cmds = append(cmds, cmd)
@@ -180,8 +187,6 @@ func (m QueryModel) View() string {
 		statusView = StatusSuccessStyle.Width(m.width).Render(m.status)
 	}
 
-	help := HelpStyle.Render("ctrl+e: run statement • ctrl+shift+e: run all • tab: switch focus • ↑↓: scroll • esc: disconnect • ctrl+c: quit/cancel")
-
 	return lipgloss.JoinVertical(lipgloss.Left,
 		header,
 		editorView,
@@ -190,7 +195,6 @@ func (m QueryModel) View() string {
 		tableView,
 		"",
 		statusView,
-		help,
 	)
 }
 
@@ -199,7 +203,6 @@ func (m *QueryModel) updateTable() {
 		return
 	}
 
-	// Build columns with auto-width
 	cols := make([]table.Column, len(m.result.Columns))
 	for i, c := range m.result.Columns {
 		w := len(c.Name)
@@ -209,7 +212,7 @@ func (m *QueryModel) updateTable() {
 			}
 		}
 		if w > 40 {
-			w = 40 // cap column width
+			w = 40
 		}
 		if w < 4 {
 			w = 4
@@ -217,7 +220,6 @@ func (m *QueryModel) updateTable() {
 		cols[i] = table.Column{Title: c.Name, Width: w}
 	}
 
-	// Build rows with NULL styling
 	rows := make([]table.Row, len(m.result.Rows))
 	for i, r := range m.result.Rows {
 		row := make(table.Row, len(r))
@@ -229,7 +231,6 @@ func (m *QueryModel) updateTable() {
 				if len(display) > 40 {
 					display = display[:37] + "..."
 				}
-				// Replace newlines for table display
 				display = strings.ReplaceAll(display, "\n", "↵")
 				row[j] = display
 			}
@@ -246,7 +247,7 @@ func (m QueryModel) recalcLayout() QueryModel {
 	if editorHeight < 5 {
 		editorHeight = 5
 	}
-	tableHeight := m.height - editorHeight - 10
+	tableHeight := m.height - editorHeight - 8
 	if tableHeight < 3 {
 		tableHeight = 3
 	}
@@ -265,7 +266,6 @@ type QueryResultMsg struct {
 	Result *db.QueryResult
 	Err    error
 }
-type DisconnectMsg struct{}
 type CancelQueryMsg struct{}
 
 // EditorContent returns the full text in the query editor.
@@ -279,7 +279,6 @@ func (m *QueryModel) SetEditorContent(content string) {
 }
 
 // statementAtCursor finds the SQL statement the cursor is currently inside.
-// Statements are delimited by lines ending with ';'.
 func (m QueryModel) statementAtCursor() string {
 	text := m.editor.Value()
 	if strings.TrimSpace(text) == "" {
@@ -289,7 +288,6 @@ func (m QueryModel) statementAtCursor() string {
 	lines := strings.Split(text, "\n")
 	cursorLine := m.editor.Line()
 
-	// Build a list of statement ranges: [startLine, endLine]
 	type stmtRange struct{ start, end int }
 	var stmts []stmtRange
 	start := 0
@@ -300,16 +298,13 @@ func (m QueryModel) statementAtCursor() string {
 			start = i + 1
 		}
 	}
-	// Trailing statement without semicolon
 	if start < len(lines) {
 		stmts = append(stmts, stmtRange{start, len(lines) - 1})
 	}
 
-	// Find which statement the cursor falls in
 	for _, s := range stmts {
 		if cursorLine >= s.start && cursorLine <= s.end {
 			block := strings.TrimSpace(strings.Join(lines[s.start:s.end+1], "\n"))
-			// Strip trailing semicolon for clean execution
 			block = strings.TrimRight(block, "; \t\n\r")
 			if block != "" {
 				return block

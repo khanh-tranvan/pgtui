@@ -31,11 +31,12 @@ type ConnectModel struct {
 	height       int
 	cfg          *config.Config
 	savedNames   []string
-	selectedSave int // index into savedNames for picker, -1 = none
+	selectedSave int
 	showPicker   bool
+	fromMain     bool // true when opened via Ctrl+N from main view
 }
 
-func NewConnectModel(cfg *config.Config) ConnectModel {
+func NewConnectModel(cfg *config.Config, fromMain bool) ConnectModel {
 	fields := make([]textinput.Model, fieldCount)
 
 	for i := range fields {
@@ -76,6 +77,7 @@ func NewConnectModel(cfg *config.Config) ConnectModel {
 		focused:      fieldName,
 		cfg:          cfg,
 		selectedSave: -1,
+		fromMain:     fromMain,
 	}
 
 	// Load last used connection
@@ -173,8 +175,9 @@ func (m ConnectModel) Update(msg tea.Msg) (ConnectModel, tea.Cmd) {
 			}
 			// Auto-save on connect
 			m.saveCurrentConnection()
+			name := m.ProfileName()
 			return m, func() tea.Msg {
-				return ConnectRequestMsg{DSN: dsn}
+				return ConnectRequestMsg{DSN: dsn, Name: name}
 			}
 		case "ctrl+s":
 			m.saveCurrentConnection()
@@ -188,6 +191,10 @@ func (m ConnectModel) Update(msg tea.Msg) (ConnectModel, tea.Cmd) {
 				m.info = "No saved connections"
 			}
 			return m, nil
+		case "esc":
+			if m.fromMain {
+				return m, func() tea.Msg { return ConnectCancelMsg{} }
+			}
 		}
 	}
 
@@ -265,7 +272,13 @@ func (m ConnectModel) View() string {
 			Render("✓ "+m.info)
 	}
 
-	help := HelpStyle.Render("tab: navigate • enter: connect • ctrl+s: save • ctrl+l: load saved • ctrl+c: quit")
+	help := HelpStyle.Render("tab: navigate • enter: connect • ctrl+s: save • ctrl+l: load saved" +
+		func() string {
+			if m.fromMain {
+				return " • esc: back"
+			}
+			return " • ctrl+c: quit"
+		}())
 
 	content := lipgloss.JoinVertical(lipgloss.Left,
 		logo,
@@ -358,5 +371,9 @@ func (m ConnectModel) ProfileName() string {
 
 // ConnectRequestMsg is sent when the user submits the connection form.
 type ConnectRequestMsg struct {
-	DSN string
+	DSN  string
+	Name string
 }
+
+// ConnectCancelMsg is sent when the user cancels the connection form.
+type ConnectCancelMsg struct{}

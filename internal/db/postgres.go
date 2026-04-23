@@ -271,3 +271,88 @@ func BuildDSN(host, port, user, password, dbname, sslmode string) string {
 	parts = append(parts, fmt.Sprintf("sslmode=%s", sslmode))
 	return strings.Join(parts, " ")
 }
+
+// TableInfo holds metadata about a database table or view.
+type TableInfo struct {
+	Name string
+	Type string // "BASE TABLE" or "VIEW"
+}
+
+// ColumnInfo holds metadata about a table column.
+type ColumnInfo struct {
+	Name     string
+	DataType string
+	Nullable bool
+}
+
+// ListSchemas returns non-system schemas in the database.
+func (d *DB) ListSchemas(ctx context.Context) ([]string, error) {
+	rows, err := d.conn.Query(ctx, `
+		SELECT schema_name
+		FROM information_schema.schemata
+		WHERE schema_name NOT LIKE 'pg_%'
+		  AND schema_name != 'information_schema'
+		ORDER BY schema_name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var schemas []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, err
+		}
+		schemas = append(schemas, s)
+	}
+	return schemas, rows.Err()
+}
+
+// ListTables returns tables and views in a schema.
+func (d *DB) ListTables(ctx context.Context, schema string) ([]TableInfo, error) {
+	rows, err := d.conn.Query(ctx, `
+		SELECT table_name, table_type
+		FROM information_schema.tables
+		WHERE table_schema = $1
+		ORDER BY table_name`, schema)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var tables []TableInfo
+	for rows.Next() {
+		var t TableInfo
+		if err := rows.Scan(&t.Name, &t.Type); err != nil {
+			return nil, err
+		}
+		tables = append(tables, t)
+	}
+	return tables, rows.Err()
+}
+
+// ListColumns returns columns for a table.
+func (d *DB) ListColumns(ctx context.Context, schema, table string) ([]ColumnInfo, error) {
+	rows, err := d.conn.Query(ctx, `
+		SELECT column_name, data_type, is_nullable
+		FROM information_schema.columns
+		WHERE table_schema = $1 AND table_name = $2
+		ORDER BY ordinal_position`, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var columns []ColumnInfo
+	for rows.Next() {
+		var c ColumnInfo
+		var nullable string
+		if err := rows.Scan(&c.Name, &c.DataType, &nullable); err != nil {
+			return nil, err
+		}
+		c.Nullable = nullable == "YES"
+		columns = append(columns, c)
+	}
+	return columns, rows.Err()
+}
