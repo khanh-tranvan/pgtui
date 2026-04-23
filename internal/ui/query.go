@@ -323,8 +323,10 @@ func (m *QueryModel) updateVisibleColumns() {
 		visibleRows[ri] = row
 	}
 
-	m.table.SetColumns(visibleCols)
+	// Set rows BEFORE columns to avoid index-out-of-range panic
+	// (SetColumns triggers a re-render that reads existing rows)
 	m.table.SetRows(visibleRows)
+	m.table.SetColumns(visibleCols)
 }
 
 // lastVisibleCol returns the 1-based index of the last visible column.
