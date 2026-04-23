@@ -30,6 +30,7 @@ type QueryModel struct {
 	loading   bool
 	width     int
 	height    int
+	colOffset int // horizontal scroll: first visible column index
 }
 
 func NewQueryModel() QueryModel {
@@ -147,6 +148,44 @@ func (m QueryModel) Update(msg tea.Msg) (QueryModel, tea.Cmd) {
 			return m, func() tea.Msg {
 				return ExecQueryMsg{SQL: sql}
 			}
+
+		case "left":
+			if m.focus == focusTable && m.colOffset > 0 {
+				m.colOffset--
+				m.updateVisibleColumns()
+				return m, nil
+			}
+
+		case "right":
+			if m.focus == focusTable && m.result != nil {
+				maxOffset := len(m.result.Columns) - 1
+				if maxOffset < 0 {
+					maxOffset = 0
+				}
+				if m.colOffset < maxOffset {
+					m.colOffset++
+					m.updateVisibleColumns()
+				}
+				return m, nil
+			}
+
+		case "home":
+			if m.focus == focusTable {
+				m.colOffset = 0
+				m.updateVisibleColumns()
+				return m, nil
+			}
+
+		case "end":
+			if m.focus == focusTable && m.result != nil {
+				maxOffset := len(m.result.Columns) - 1
+				if maxOffset < 0 {
+					maxOffset = 0
+				}
+				m.colOffset = maxOffset
+				m.updateVisibleColumns()
+				return m, nil
+			}
 		}
 	}
 
@@ -176,6 +215,11 @@ func (m QueryModel) View() string {
 	if m.focus == focusTable {
 		resultsHeader += lipgloss.NewStyle().Foreground(primaryColor).Render("(active)")
 	}
+	if m.result != nil && len(m.result.Columns) > 0 {
+		totalCols := len(m.result.Columns)
+		resultsHeader += lipgloss.NewStyle().Foreground(mutedColor).Render(
+			fmt.Sprintf("  col %d-%d of %d  ←→ scroll", m.colOffset+1, m.lastVisibleCol(), totalCols))
+	}
 
 	tableView := m.table.View()
 
@@ -202,8 +246,19 @@ func (m *QueryModel) updateTable() {
 	if m.result == nil || len(m.result.Columns) == 0 {
 		return
 	}
+	m.colOffset = 0
+	m.updateVisibleColumns()
+}
 
-	cols := make([]table.Column, len(m.result.Columns))
+// updateVisibleColumns sets table columns/rows starting from colOffset,
+// fitting as many columns as possible within the available width.
+func (m *QueryModel) updateVisibleColumns() {
+	if m.result == nil || len(m.result.Columns) == 0 {
+		return
+	}
+
+	// Calculate each column's ideal width
+	allWidths := make([]int, len(m.result.Columns))
 	for i, c := range m.result.Columns {
 		w := len(c.Name)
 		for _, row := range m.result.Rows {
@@ -217,29 +272,93 @@ func (m *QueryModel) updateTable() {
 		if w < 4 {
 			w = 4
 		}
-		cols[i] = table.Column{Title: c.Name, Width: w}
+		allWidths[i] = w
 	}
 
-	rows := make([]table.Row, len(m.result.Rows))
-	for i, r := range m.result.Rows {
-		row := make(table.Row, len(r))
-		for j, cell := range r {
-			if cell.IsNull {
-				row[j] = NullStyle.Render("NULL")
-			} else {
-				display := cell.Display
-				if len(display) > 40 {
-					display = display[:37] + "..."
+	// Determine how many columns fit starting from colOffset
+	availWidth := m.width - 6
+	if availWidth < 20 {
+		availWidth = 20
+	}
+	usedWidth := 0
+	endCol := m.colOffset
+	for endCol < len(m.result.Columns) {
+		// Each column takes width + 2 (padding)
+		colW := allWidths[endCol] + 2
+		if usedWidth+colW > availWidth && endCol > m.colOffset {
+			break
+		}
+		usedWidth += colW
+		endCol++
+	}
+
+	// Build visible columns
+	visibleCols := make([]table.Column, endCol-m.colOffset)
+	for i := m.colOffset; i < endCol; i++ {
+		visibleCols[i-m.colOffset] = table.Column{
+			Title: m.result.Columns[i].Name,
+			Width: allWidths[i],
+		}
+	}
+
+	// Build visible rows
+	visibleRows := make([]table.Row, len(m.result.Rows))
+	for ri, r := range m.result.Rows {
+		row := make(table.Row, endCol-m.colOffset)
+		for ci := m.colOffset; ci < endCol; ci++ {
+			if ci < len(r) {
+				cell := r[ci]
+				if cell.IsNull {
+					row[ci-m.colOffset] = NullStyle.Render("NULL")
+				} else {
+					display := cell.Display
+					if len(display) > 40 {
+						display = display[:37] + "..."
+					}
+					display = strings.ReplaceAll(display, "\n", "↵")
+					row[ci-m.colOffset] = display
 				}
-				display = strings.ReplaceAll(display, "\n", "↵")
-				row[j] = display
 			}
 		}
-		rows[i] = row
+		visibleRows[ri] = row
 	}
 
-	m.table.SetColumns(cols)
-	m.table.SetRows(rows)
+	m.table.SetColumns(visibleCols)
+	m.table.SetRows(visibleRows)
+}
+
+// lastVisibleCol returns the 1-based index of the last visible column.
+func (m QueryModel) lastVisibleCol() int {
+	if m.result == nil || len(m.result.Columns) == 0 {
+		return 0
+	}
+	availWidth := m.width - 6
+	if availWidth < 20 {
+		availWidth = 20
+	}
+	usedWidth := 0
+	endCol := m.colOffset
+	for endCol < len(m.result.Columns) {
+		w := len(m.result.Columns[endCol].Name)
+		for _, row := range m.result.Rows {
+			if endCol < len(row) && len(row[endCol].Display) > w {
+				w = len(row[endCol].Display)
+			}
+		}
+		if w > 40 {
+			w = 40
+		}
+		if w < 4 {
+			w = 4
+		}
+		colW := w + 2
+		if usedWidth+colW > availWidth && endCol > m.colOffset {
+			break
+		}
+		usedWidth += colW
+		endCol++
+	}
+	return endCol
 }
 
 func (m QueryModel) recalcLayout() QueryModel {
@@ -256,6 +375,11 @@ func (m QueryModel) recalcLayout() QueryModel {
 	m.editor.SetHeight(editorHeight)
 	m.table.SetHeight(tableHeight)
 	m.table.SetWidth(m.width - 2)
+
+	// Re-apply visible columns for new width
+	if m.result != nil && len(m.result.Columns) > 0 {
+		m.updateVisibleColumns()
+	}
 
 	return m
 }
