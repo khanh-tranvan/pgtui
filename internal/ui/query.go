@@ -268,6 +268,16 @@ type QueryResultMsg struct {
 type DisconnectMsg struct{}
 type CancelQueryMsg struct{}
 
+// EditorContent returns the full text in the query editor.
+func (m QueryModel) EditorContent() string {
+	return m.editor.Value()
+}
+
+// SetEditorContent replaces the editor text with saved content.
+func (m *QueryModel) SetEditorContent(content string) {
+	m.editor.SetValue(content)
+}
+
 // statementAtCursor finds the SQL statement the cursor is currently inside.
 // Statements are delimited by lines ending with ';'.
 func (m QueryModel) statementAtCursor() string {

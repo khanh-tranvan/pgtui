@@ -22,6 +22,7 @@ type AppModel struct {
 	query       QueryModel
 	db          *db.DB
 	cfg         *config.Config
+	profile     string // current connection profile name
 	width       int
 	height      int
 }
@@ -47,7 +48,10 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 
 	case tea.KeyMsg:
-		if msg.String() == "ctrl+c" && m.currentView == viewConnect {
+		if msg.String() == "ctrl+c" {
+			if m.currentView == viewQuery {
+				config.SaveQueries(m.profile, m.query.EditorContent())
+			}
 			return m, tea.Quit
 		}
 
@@ -67,8 +71,13 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.db = msg.db
+		m.profile = m.connect.ProfileName()
 		m.currentView = viewQuery
 		m.query = NewQueryModel()
+		// Restore saved queries for this profile
+		if saved := config.LoadQueries(m.profile); saved != "" {
+			m.query.SetEditorContent(saved)
+		}
 		// Forward window size
 		var cmd tea.Cmd
 		m.query, cmd = m.query.Update(tea.WindowSizeMsg{
@@ -77,6 +86,8 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case ExecQueryMsg:
+		// Auto-save queries on every execution
+		config.SaveQueries(m.profile, m.query.EditorContent())
 		database := m.db
 		sql := msg.SQL
 		return m, func() tea.Msg {
@@ -91,10 +102,13 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case DisconnectMsg:
+		// Save queries before disconnecting
+		config.SaveQueries(m.profile, m.query.EditorContent())
 		if m.db != nil {
 			m.db.Close(context.Background())
 			m.db = nil
 		}
+		m.profile = ""
 		m.currentView = viewConnect
 		m.connect = NewConnectModel(m.cfg)
 		var cmd tea.Cmd

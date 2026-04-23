@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const configDir = ".pgtui"
@@ -32,6 +33,50 @@ func configPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, configDir, configFile), nil
+}
+
+func baseDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, configDir), nil
+}
+
+// SaveQueries persists the editor content for a connection profile.
+func SaveQueries(profileName, content string) error {
+	base, err := baseDir()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(base, "queries")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	safe := sanitizeFilename(profileName)
+	return os.WriteFile(filepath.Join(dir, safe+".sql"), []byte(content), 0600)
+}
+
+// LoadQueries reads the saved editor content for a connection profile.
+func LoadQueries(profileName string) string {
+	base, err := baseDir()
+	if err != nil {
+		return ""
+	}
+	safe := sanitizeFilename(profileName)
+	data, err := os.ReadFile(filepath.Join(base, "queries", safe+".sql"))
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func sanitizeFilename(name string) string {
+	replacer := strings.NewReplacer(
+		"/", "_", "\\", "_", ":", "_", "*", "_",
+		"?", "_", "\"", "_", "<", "_", ">", "_", "|", "_",
+	)
+	return replacer.Replace(name)
 }
 
 // Load reads the config file, returning an empty config if it doesn't exist.

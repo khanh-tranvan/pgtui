@@ -344,6 +344,18 @@ func (m *ConnectModel) SetError(err string) {
 	m.err = err
 }
 
+// ProfileName returns the current profile name (auto-generated if blank).
+func (m ConnectModel) ProfileName() string {
+	name := m.fields[fieldName].Value()
+	if name == "" {
+		return fmt.Sprintf("%s@%s/%s",
+			m.fields[fieldUser].Value(),
+			m.fields[fieldHost].Value(),
+			m.fields[fieldDBName].Value())
+	}
+	return name
+}
+
 // ConnectRequestMsg is sent when the user submits the connection form.
 type ConnectRequestMsg struct {
 	DSN string
