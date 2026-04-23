@@ -168,7 +168,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Switch to main view
 		m.currentView = viewMain
-		m.focus = appFocusEditor
+		m.focus = appFocusSidebar
 		m.updateSizes()
 		cmd := m.applyFocus()
 
@@ -191,6 +191,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		// No cache — load schemas from DB
+		m.sidebar.SetLoading(connName, "", "")
 		loadCmd := func() tea.Msg {
 			schemas, err := dbConn.ListSchemas(context.Background())
 			return SchemasLoadedMsg{ConnName: connName, Schemas: schemas, Err: err}
@@ -475,6 +476,8 @@ func (m AppModel) mainView() string {
 	help := "tab: focus • ctrl+n: new conn • ctrl+e: run • ctrl+c: quit"
 	if m.focus == appFocusSidebar {
 		help = "↑↓: navigate • enter: expand • a: activate • e: edit • s: SELECT • ctrl+d: disconnect"
+	} else {
+		help = "tab: focus sidebar • ctrl+e: run • ctrl+c: quit"
 	}
 	statusBar := StatusBarStyle.Width(m.width).Render(
 		fmt.Sprintf(" %s │ %s", connInfo, help),

@@ -172,6 +172,28 @@ func (m *SidebarModel) SetColumns(connName, schema, table string, columns []db.C
 	node.Expanded = true
 }
 
+// SetLoading marks a node as currently loading data.
+func (m *SidebarModel) SetLoading(connName, schema, table string) {
+	var node *TreeNode
+	if table != "" {
+		node = m.findTable(connName, schema, table)
+	} else if schema != "" {
+		node = m.findSchema(connName, schema)
+	} else {
+		for _, r := range m.roots {
+			if r.ConnName == connName {
+				node = r
+				break
+			}
+		}
+	}
+	if node != nil {
+		node.State = StateLoading
+		node.Expanded = true
+		m.ClampCursor()
+	}
+}
+
 // SetNodeError marks a node as having a load error.
 func (m *SidebarModel) SetNodeError(connName, schema, table string) {
 	var node *TreeNode
@@ -415,8 +437,10 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 						return SidebarSetActiveMsg{Name: name}
 					}
 					// Also expand if needed
-					if node.State == StateUnloaded {
+					if node.State == StateUnloaded || node.State == StateError {
 						node.State = StateLoading
+						node.Expanded = true
+						m.ClampCursor()
 						loadCmd := func() tea.Msg {
 							return SidebarLoadSchemasMsg{ConnName: name}
 						}
@@ -432,16 +456,20 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 				if node.State == StateLoaded {
 					node.Expanded = !node.Expanded
 					m.ClampCursor()
-				} else if node.State == StateUnloaded {
+				} else if node.State == StateUnloaded || node.State == StateError {
 					node.State = StateLoading
+					node.Expanded = true
+					m.ClampCursor()
 					name := node.ConnName
 					return m, func() tea.Msg {
 						return SidebarLoadSchemasMsg{ConnName: name}
 					}
 				}
 			case KindSchema:
-				if node.State == StateUnloaded {
+				if node.State == StateUnloaded || node.State == StateError {
 					node.State = StateLoading
+					node.Expanded = true
+					m.ClampCursor()
 					cn, s := node.ConnName, node.Schema
 					return m, func() tea.Msg {
 						return SidebarLoadTablesMsg{ConnName: cn, Schema: s}
@@ -450,8 +478,10 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 				node.Expanded = !node.Expanded
 				m.ClampCursor()
 			case KindTable:
-				if node.State == StateUnloaded {
+				if node.State == StateUnloaded || node.State == StateError {
 					node.State = StateLoading
+					node.Expanded = true
+					m.ClampCursor()
 					cn, s, t := node.ConnName, node.Schema, node.Table
 					return m, func() tea.Msg {
 						return SidebarLoadColumnsMsg{ConnName: cn, Schema: s, Table: t}
@@ -468,8 +498,10 @@ func (m SidebarModel) Update(msg tea.Msg) (SidebarModel, tea.Cmd) {
 					if node.State == StateLoaded || node.Kind == KindColumn {
 						node.Expanded = true
 						m.ClampCursor()
-					} else if node.State == StateUnloaded {
+					} else if node.State == StateUnloaded || node.State == StateError {
 						node.State = StateLoading
+						node.Expanded = true
+						m.ClampCursor()
 						return m, m.emitLoadCmd(node)
 					}
 				}
@@ -639,7 +671,13 @@ func (m SidebarModel) View() string {
 	var allLines []string
 
 	// Line 1: title
-	allLines = append(allLines, TitleStyle.Render("📂 Browser"))
+	title := "📂 Browser"
+	if m.focused {
+		title += " (active)"
+	} else {
+		title += " (Tab to focus)"
+	}
+	allLines = append(allLines, TitleStyle.Render(title))
 
 	contentHeight := m.viewHeight()
 
@@ -673,6 +711,8 @@ func (m SidebarModel) View() string {
 			if fn.node.Kind != KindColumn {
 				if fn.node.State == StateLoading {
 					expandIcon = "⏳"
+				} else if fn.node.State == StateError {
+					expandIcon = "!"
 				} else if fn.node.Expanded {
 					expandIcon = "▾"
 				} else {
