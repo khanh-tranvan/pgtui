@@ -32,6 +32,9 @@ type QueryModel struct {
 	height    int
 	colOffset int // horizontal scroll: first visible column index
 
+	// Active schema for display
+	activeSchema string
+
 	// Autocomplete
 	completing      bool
 	completionItems []CompletionItem
@@ -274,6 +277,9 @@ func (m QueryModel) Update(msg tea.Msg) (QueryModel, tea.Cmd) {
 
 func (m QueryModel) View() string {
 	header := TitleStyle.Render("📝 Query Editor") + "  "
+	if m.activeSchema != "" {
+		header += lipgloss.NewStyle().Foreground(secondaryColor).Render("[" + m.activeSchema + "]") + "  "
+	}
 	if m.focus == focusEditor {
 		header += lipgloss.NewStyle().Foreground(primaryColor).Render("(active)")
 	}
@@ -446,6 +452,11 @@ func (m QueryModel) lastVisibleCol() int {
 // SetCompletions updates the available completion items from sidebar data.
 func (m *QueryModel) SetCompletions(items []CompletionItem) {
 	m.allCompletions = items
+}
+
+// SetActiveSchema sets the active schema displayed in the editor title.
+func (m *QueryModel) SetActiveSchema(schema string) {
+	m.activeSchema = schema
 }
 
 // wordAtCursor extracts the partial word before the cursor position.

@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -39,6 +40,7 @@ type AppModel struct {
 	focus       appFocus
 	width       int
 	height      int
+	lastExecSQL string
 }
 
 func NewApp() AppModel {
@@ -170,21 +172,31 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.updateSizes()
 		cmd := m.applyFocus()
 
-		// Try loading from cache first
+		// Fetch search_path
 		connName := msg.name
+		dbConn := msg.db
+		fetchPathCmd := func() tea.Msg {
+			result, err := dbConn.Exec(context.Background(), "SHOW search_path")
+			if err == nil && len(result.Rows) > 0 && len(result.Rows[0]) > 0 {
+				return searchPathMsg{ConnName: connName, SearchPath: result.Rows[0][0].Display}
+			}
+			return searchPathMsg{ConnName: connName, SearchPath: "public"}
+		}
+
+		// Try loading from cache first
 		if cached := config.LoadTreeCache(connName); cached != nil {
 			m.sidebar.LoadFromCache(connName, cached)
 			m.refreshCompletions()
-			return m, cmd
+			return m, tea.Batch(cmd, fetchPathCmd)
 		}
 
 		// No cache — load schemas from DB
 		loadCmd := func() tea.Msg {
-			schemas, err := msg.db.ListSchemas(context.Background())
+			schemas, err := dbConn.ListSchemas(context.Background())
 			return SchemasLoadedMsg{ConnName: connName, Schemas: schemas, Err: err}
 		}
 
-		return m, tea.Batch(cmd, loadCmd)
+		return m, tea.Batch(cmd, loadCmd, fetchPathCmd)
 
 	// ── Auto-connect on startup ──────────────────────────
 	case autoConnectMsg:
@@ -330,6 +342,12 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refreshCompletions()
 		return m, nil
 
+	case searchPathMsg:
+		if msg.ConnName == m.activeConn {
+			m.query.SetActiveSchema(msg.SearchPath)
+		}
+		return m, nil
+
 	// ── Insert SELECT from sidebar ───────────────────────
 	case InsertSelectMsg:
 		sql := fmt.Sprintf("SELECT * FROM %s.%s LIMIT 100;", msg.Schema, msg.Table)
@@ -345,6 +363,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		config.SaveQueries(m.activeConn, m.query.EditorContent())
 		sql := msg.SQL
+		m.lastExecSQL = sql
 		return m, func() tea.Msg {
 			result, err := d.Exec(context.Background(), sql)
 			return QueryResultMsg{Result: result, Err: err}
@@ -355,6 +374,27 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			d.CancelQuery()
 		}
 		return m, nil
+	}
+
+	// ── Query result — delegate + refresh search_path if needed ──
+	if _, ok := msg.(QueryResultMsg); ok {
+		var cmd tea.Cmd
+		m.query, cmd = m.query.Update(msg)
+		if strings.Contains(strings.ToLower(m.lastExecSQL), "search_path") {
+			connName := m.activeConn
+			d := m.connections[connName]
+			if d != nil {
+				fetchCmd := func() tea.Msg {
+					result, err := d.Exec(context.Background(), "SHOW search_path")
+					if err == nil && len(result.Rows) > 0 && len(result.Rows[0]) > 0 {
+						return searchPathMsg{ConnName: connName, SearchPath: result.Rows[0][0].Display}
+					}
+					return searchPathMsg{ConnName: connName, SearchPath: "public"}
+				}
+				return m, tea.Batch(cmd, fetchCmd)
+			}
+		}
+		return m, cmd
 	}
 
 	// ── Delegate to focused view ─────────────────────────
@@ -502,4 +542,9 @@ type connectResultMsg struct {
 type autoConnectMsg struct {
 	Name string
 	DSN  string
+}
+
+type searchPathMsg struct {
+	ConnName   string
+	SearchPath string
 }

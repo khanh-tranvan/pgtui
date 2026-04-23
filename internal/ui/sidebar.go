@@ -320,9 +320,10 @@ func (m *SidebarModel) SetSize(w, h int) {
 	m.height = h
 }
 
-// CompletionItems extracts all known schemas, tables, and columns for autocomplete.
+// CompletionItems extracts table names and columns for autocomplete (no schemas).
 func (m SidebarModel) CompletionItems(connName string) []CompletionItem {
 	var items []CompletionItem
+	seen := make(map[string]bool)
 	for _, root := range m.roots {
 		if connName != "" && root.ConnName != connName {
 			continue
@@ -331,33 +332,28 @@ func (m SidebarModel) CompletionItems(connName string) []CompletionItem {
 			continue
 		}
 		for _, schema := range root.Children {
-			items = append(items, CompletionItem{
-				Label:  schema.Schema,
-				Insert: schema.Schema,
-				Kind:   "schema",
-			})
 			for _, tbl := range schema.Children {
-				qualified := schema.Schema + "." + tbl.Table
-				items = append(items, CompletionItem{
-					Label:  qualified,
-					Insert: qualified,
-					Kind:   "table",
-					Detail: schema.Schema,
-				})
-				// Also add unqualified table name
-				items = append(items, CompletionItem{
-					Label:  tbl.Table,
-					Insert: tbl.Table,
-					Kind:   "table",
-					Detail: schema.Schema,
-				})
-				for _, col := range tbl.Children {
+				// Add unqualified table name (deduplicate across schemas)
+				if !seen["tbl:"+tbl.Table] {
+					seen["tbl:"+tbl.Table] = true
 					items = append(items, CompletionItem{
-						Label:  col.Label,
-						Insert: col.Label,
-						Kind:   "column",
-						Detail: tbl.Table + " " + col.DataType,
+						Label:  tbl.Table,
+						Insert: tbl.Table,
+						Kind:   "table",
+						Detail: schema.Schema,
 					})
+				}
+				for _, col := range tbl.Children {
+					key := "col:" + col.Label
+					if !seen[key] {
+						seen[key] = true
+						items = append(items, CompletionItem{
+							Label:  col.Label,
+							Insert: col.Label,
+							Kind:   "column",
+							Detail: tbl.Table + " " + col.DataType,
+						})
+					}
 				}
 			}
 		}
